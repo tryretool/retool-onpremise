@@ -1,5 +1,7 @@
 services:
+  # Temporal backs Workflows and the agent workers, so it runs under either profile.
   temporal:
+    profiles: [workflows, agents, all, all-local]
     image: tryretool/one-offs:retool-temporal-1.1.6
     env_file: docker.env
     environment:

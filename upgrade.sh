@@ -19,6 +19,16 @@ if [ -x "$APPARMOR_SCRIPT" ] && ! "$APPARMOR_SCRIPT" --check; then
     esac
 fi
 
+# Compose profiles decide which services build and run. Deployments set up before
+# profiles existed have no .env, and without one only api, jobs-runner and https-portal
+# would be upgraded. Default to every profile, which matches the pre-profile behaviour.
+if [ -z "${COMPOSE_PROFILES:-}" ] && ! grep -q '^COMPOSE_PROFILES=' .env 2>/dev/null; then
+    echo "COMPOSE_PROFILES is not set. Writing .env with every profile enabled so all"
+    echo "bundled services upgrade as before. Trim the list in .env for services you've"
+    echo "externalized (see README.md \"Profiles\")."
+    echo "COMPOSE_PROFILES=all-local" >> .env
+fi
+
 echo "Downloading and building new images..."
 if ! docker compose build; then
     echo "❌ docker compose build failed. Fix the error above and rerun ./upgrade.sh."
