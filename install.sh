@@ -38,7 +38,15 @@ else
         echo "  ✅ Docker Compose plugin is installed: $(docker compose version)"
     fi
 fi
- 
+
+# compose.yaml uses `include` and `depends_on.required`, both added in Compose v2.20.0.
+compose_version=$(docker compose version --short 2>/dev/null | sed 's/^v//')
+if [ -n "$compose_version" ] && [ "$(printf '%s\n' 2.20.0 "$compose_version" | sort -V | head -n1)" != "2.20.0" ]; then
+    echo "  ❌ Docker Compose v2.20.0 or newer is required (found v$compose_version)."
+    echo "   Upgrade the plugin following https://docs.docker.com/compose/install before rerunning."
+    exit 1
+fi
+
 # Add AppArmor profile if using Ubuntu 24.04 or newer
 if [ -f /etc/os-release ]; then
     . /etc/os-release
@@ -230,17 +238,18 @@ if [[ -f .env ]]; then
     echo "ℹ️ .env already exists, leaving COMPOSE_PROFILES as is"
 else
 cat << EOF > .env
-# Compose profiles to run. Services without a profile (api, jobs-runner, https-portal) always run.
+# Compose profiles to run. Services without a profile (api, jobs-runner) always run.
+#   https-portal  bundled nginx TLS termination (skip if your own load balancer fronts api:3000)
 #   postgres      bundled Postgres for Retool's internal DB and Retool DB
-#   file-storage  bundled MinIO object store
+#   file-storage-minio  bundled MinIO object store
 #   app-builder   App Builder and the MCP server
 #   workflows     Workflows (Temporal, code/js executors)
 #   agents        Agents, agent sandbox and RetoolOS workers
-#   all           app-builder + workflows + agents (bring your own Postgres and object storage)
-#   all-local     all + postgres + file-storage (no external dependencies)
+#   all           app-builder + workflows + agents + https-portal (bring your own Postgres and object storage)
+#   all-local     all + postgres + file-storage-minio (no external dependencies)
 # Swap all-local for a comma-separated list once docker.env points at external services,
 # e.g. COMPOSE_PROFILES=all for external Postgres and S3, or
-# COMPOSE_PROFILES=app-builder,workflows,postgres,file-storage to skip agents.
+# COMPOSE_PROFILES=app-builder,workflows,postgres,file-storage-minio to skip agents.
 COMPOSE_PROFILES=all-local
 EOF
 echo "✅ Created .env (COMPOSE_PROFILES=all-local)"

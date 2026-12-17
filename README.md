@@ -69,23 +69,24 @@ Configure
 Profiles
 ------
 
-`compose.yaml` groups services into [Compose profiles](https://docs.docker.com/compose/how-tos/profiles/) so you only run the pieces you need. The `api`, `jobs-runner`, and `https-portal` services have no profile and always run; everything else is opt-in.
+`compose.yaml` groups services into [Compose profiles](https://docs.docker.com/compose/how-tos/profiles/) so you only run the pieces you need. The `api` and `jobs-runner` services have no profile and always run; everything else is opt-in. Profiles need Compose v2.20.0 or newer (`install.sh` and `upgrade.sh` check this).
 
 | Profile | Services | Use it for |
 | --- | --- | --- |
-| *(none)* | `api`, `jobs-runner`, `https-portal` | Classic Apps against an external Postgres |
+| *(none)* | `api`, `jobs-runner` | Classic Apps against an external Postgres, with your own proxy or load balancer in front of `api:3000` |
+| `https-portal` | `https-portal` | Bundled nginx that terminates TLS for `DOMAINS` and routes `/mcp` |
 | `postgres` | `postgres`, `retooldb-postgres` | Bundled Postgres for Retool's internal DB and Retool DB (`retooldb` enables only the latter) |
-| `file-storage` | `minio`, `minio-init` | Bundled MinIO object store |
+| `file-storage-minio` | `minio`, `minio-init` | Bundled MinIO object store (Chainguard build). Named for the backend so an alternative such as `file-storage-garage` can sit alongside it without changing existing deployments |
 | `app-builder` | `mcp`, `js-executor` | App Builder and the MCP server |
 | `workflows` | `workflows-backend`, `workflows-worker`, `temporal`, `code-executor`, `js-executor` | Workflows |
 | `agents` | `agent-worker`, `agent-eval-worker`, `r2-agent-worker`, `agent-sandbox-controller`, `agent-sandbox-proxy`, `retoolos-temporal-worker` (plus `temporal` and the executors) | Agents, the agent sandbox, and RetoolOS |
-| `all` | `app-builder` + `workflows` + `agents` | Every Retool service, with your own Postgres and object store |
-| `all-local` | `all` + `postgres` + `file-storage` | Everything, no external dependencies |
+| `all` | `app-builder` + `workflows` + `agents` + `https-portal` | Every Retool service, with your own Postgres and object store |
+| `all-local` | `all` + `postgres` + `file-storage-minio` | Everything, no external dependencies |
 
-Common setups:
+Common setups (add `--profile https-portal` to any of them for the bundled TLS proxy):
 
 ```
-# Quick local start: every Retool service with bundled Postgres and MinIO
+# Quick local start: every Retool service with bundled Postgres, MinIO, and TLS proxy
 docker compose --profile all-local up -d
 
 # Classic Apps only, bare minimum, external Postgres configured in docker.env
@@ -98,14 +99,14 @@ docker compose --profile postgres up -d
 docker compose --profile app-builder --profile workflows up -d
 
 # Existing Docker deployment moving to App Builder, keeping the bundled Postgres and MinIO
-docker compose --profile app-builder --profile file-storage --profile postgres up -d
+docker compose --profile app-builder --profile file-storage-minio --profile postgres up -d
 ```
 
 Rather than passing `--profile` on every command, set `COMPOSE_PROFILES` in a `.env` file next to `compose.yaml`. Compose reads it automatically, so plain `docker compose up -d`, `docker compose build`, and `./upgrade.sh` all use the same selection. `install.sh` writes `.env` with `COMPOSE_PROFILES=all-local`, matching the bundled Postgres and MinIO it configures in `docker.env`; edit the list as you externalize services:
 
 ```
 # .env
-COMPOSE_PROFILES=app-builder,workflows,postgres,file-storage
+COMPOSE_PROFILES=app-builder,workflows,postgres,file-storage-minio
 ```
 
 > [!NOTE]
@@ -158,7 +159,7 @@ Then set the new version in `Dockerfile`, and either run `./upgrade.sh` or follo
 > PostgreSQL can't start on data from an older major version. If the new `compose.yaml` runs `postgres` or `retooldb-postgres` on a different PostgreSQL major version than the image you noted, set that service's `image` back to the one you noted. If your PostgreSQL is older than the [minimum Retool supports](https://docs.retool.com/self-hosted/self-managed/guides/storage-database#prerequisites), upgrade it before you upgrade Retool. RetoolOS search needs pgvector, which the reference `postgres` image includes. If your `postgres` image doesn't include it, leave `RETOOLOS_SEARCH_ENABLED` off, or Retool won't start.
 
 > [!NOTE]
-> Services are now selected with [Compose profiles](#profiles). Deployments set up before profiles existed have no `.env`, and without one `docker compose up -d` only starts `api`, `jobs-runner`, and `https-portal`. `./upgrade.sh` writes `.env` with `COMPOSE_PROFILES=all-local` when nothing is set, which matches what the stack ran before. If you follow the manual steps below instead, create that file first, or trim it to the profiles you use (for example drop `postgres` or `file-storage` if `docker.env` already points at external services).
+> Services are now selected with [Compose profiles](#profiles). Deployments set up before profiles existed have no `.env`, and without one `docker compose up -d` only starts `api`, `jobs-runner`, and `https-portal`. `./upgrade.sh` writes `.env` with `COMPOSE_PROFILES=all-local` when nothing is set, which matches what the stack ran before. If you follow the manual steps below instead, create that file first, or trim it to the profiles you use (for example drop `postgres` or `file-storage-minio` if `docker.env` already points at external services).
 
 > [!NOTE]
 > The `mcp` service reads `OAUTH_MAIN_DOMAIN`, `MCP_SERVICE_EXTERNAL_URL`, and `OAUTH_INTROSPECTION_AUTH_TOKEN` from `docker.env`. `install.sh` only writes these on a fresh install, so if you are upgrading an existing deployment add them yourself (see step 7 under [Configure](#configure)). Without them the `mcp` container still starts but MCP clients fail to authenticate.

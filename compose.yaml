@@ -4,23 +4,25 @@
 # file next to this one so plain `docker compose up -d` and ./upgrade.sh pick
 # them up (install.sh writes that file). See README.md "Profiles".
 #
-#   (always)      api, jobs-runner, https-portal   Classic Apps with an external Postgres
+#   (always)      api, jobs-runner                 Classic Apps with an external Postgres
+#   https-portal  https-portal                     Bundled nginx TLS termination
 #   postgres      postgres, retooldb-postgres      Bundled Postgres for Retool and Retool DB
-#   file-storage  minio, minio-init                Bundled MinIO object store
+#   file-storage-minio  minio, minio-init          Bundled MinIO object store
 #   app-builder   mcp, js-executor                 App Builder and the MCP server
 #   workflows     workflows-*, temporal,           Workflows (Temporal, code/js executors)
 #                 code-executor, js-executor
 #   agents        agent-*, r2-agent-worker,        Agents, agent sandbox and RetoolOS workers
 #                 retoolos-temporal-worker         (also enables the workflows executors
 #                                                  and temporal they run on)
-#   all           app-builder + workflows + agents Every Retool service; you bring Postgres
-#                                                  and object storage
-#   all-local     all + postgres + file-storage    Everything, no external dependencies
+#   all           app-builder + workflows + agents Every Retool service plus https-portal;
+#                 + https-portal                   you bring Postgres and object storage
+#   all-local     all + postgres + file-storage-minio    Everything, no external dependencies
 #                                                  (quick local start; install.sh default)
 #
 # Services that depend on `postgres` or `minio-init` mark those dependencies
 # `required: false`, so the stack still validates when you bring your own
-# Postgres or object store and leave those profiles off.
+# Postgres or object store and leave those profiles off. That attribute and the
+# `include` below both need Compose v2.20.0 or newer.
 
 # Comment out the below 'include' block to use Retool-managed Temporal (Enterprise license)
 include:
@@ -344,7 +346,7 @@ services:
     restart: always
 
   minio:
-    profiles: [file-storage, all-local]
+    profiles: [file-storage-minio, all-local]
     image: cgr.dev/chainguard/minio:latest
     user: root
     command: server /data --console-address ":9001"
@@ -366,7 +368,7 @@ services:
     restart: always
 
   minio-init:
-    profiles: [file-storage, all-local]
+    profiles: [file-storage-minio, all-local]
     image: cgr.dev/chainguard/minio-client:latest-dev
     env_file: docker.env
     depends_on:
@@ -408,8 +410,11 @@ services:
       - retooldb-data:/var/lib/postgresql/data
     restart: always
 
-  # Optional Nginx container for handling TLS for your domain (requires setting DOMAINS and STAGE)
+  # Optional Nginx container for handling TLS for your domain (requires setting DOMAINS and STAGE).
+  # Leave the `https-portal` profile off when a load balancer or your own proxy terminates TLS
+  # and forwards to api:3000.
   https-portal:
+    profiles: [https-portal, all, all-local]
     image: steveltn/https-portal:1.25.5
     env_file: docker.env
     environment:

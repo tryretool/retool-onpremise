@@ -1,5 +1,16 @@
 #!/bin/bash
 
+# compose.yaml uses `include` and `depends_on.required`, both added in Compose v2.20.0.
+compose_version=$(docker compose version --short 2>/dev/null | sed 's/^v//')
+if [ -z "$compose_version" ]; then
+    echo "❌ Docker Compose plugin not found. Install it following https://docs.docker.com/compose/install before rerunning ./upgrade.sh."
+    exit 1
+fi
+if [ "$(printf '%s\n' 2.20.0 "$compose_version" | sort -V | head -n1)" != "2.20.0" ]; then
+    echo "❌ Docker Compose v2.20.0 or newer is required (found v$compose_version). Upgrade the plugin before rerunning ./upgrade.sh."
+    exit 1
+fi
+
 # Apply the agent sandbox's docker-default AppArmor profile if this host doesn't have it yet.
 # Same check install.sh runs; see appArmor/README.md.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
