@@ -229,31 +229,9 @@ echo "✅ Created docker.env"
 
 [[ -f retooldb.env ]] || grep RETOOLDB docker.env | cut -c 10- > retooldb.env && echo "✅ Created retooldb.env"
 
-# Compose profiles. docker.env above assumes the bundled Postgres and MinIO, so
-# enable every profile by default; trim this list once you externalize services.
-# Compose reads .env automatically, so `docker compose up -d` and ./upgrade.sh
-# don't need --profile flags. See README.md "Profiles".
-
-if [[ -f .env ]]; then
-    echo "ℹ️ .env already exists, leaving COMPOSE_PROFILES as is"
-else
-cat << EOF > .env
-# Compose profiles to run. Services without a profile (api, jobs-runner) always run.
-#   https-portal  bundled nginx TLS termination (skip if your own load balancer fronts api:3000)
-#   postgres      bundled Postgres for Retool's internal DB and Retool DB
-#   file-storage-minio  bundled MinIO object store
-#   app-builder   App Builder and the MCP server
-#   workflows     Workflows (Temporal, code/js executors)
-#   agents        Agents, agent sandbox and RetoolOS workers
-#   all           app-builder + workflows + agents + https-portal (bring your own Postgres and object storage)
-#   all-local     all + postgres + file-storage-minio (no external dependencies)
-# Swap all-local for a comma-separated list once docker.env points at external services,
-# e.g. COMPOSE_PROFILES=all for external Postgres and S3, or
-# COMPOSE_PROFILES=app-builder,workflows,postgres,file-storage-minio to skip agents.
-COMPOSE_PROFILES=all-local
-EOF
-echo "✅ Created .env (COMPOSE_PROFILES=all-local)"
-fi
+# Compose profiles are not written by this script. Choose them per deployment,
+# either with --profile on each command or with COMPOSE_PROFILES in a .env
+# file next to compose.yaml. See README.md "Profiles".
 
 # Next steps
 
@@ -261,5 +239,17 @@ echo ""
 echo "Done! Check docker.env and retooldb.env files for expected values, and confirm"
 echo "the Retool version in Dockerfile. We suggest the most recent X.Y.Z-stable version,"
 echo "see Dockerhub for available tags: https://hub.docker.com/r/tryretool/backend/tags"
-echo "Edit COMPOSE_PROFILES in .env to choose which bundled services to run."
+echo ""
+echo "⚠️ COMPOSE_PROFILES is not set. compose.yaml only starts api and jobs-runner by"
+echo "   default; everything else (bundled Postgres and MinIO, Workflows, Agents, TLS proxy)"
+echo "   is behind a Compose profile. docker.env above assumes the bundled Postgres and"
+echo "   MinIO, so to run the full stack as generated use:"
+echo ""
+echo "     docker compose --profile all-local up -d"
+echo ""
+echo "   or persist the choice so plain 'docker compose up -d' and ./upgrade.sh use it:"
+echo ""
+echo "     echo 'COMPOSE_PROFILES=all-local' > .env"
+echo ""
+echo "   See the Profiles section of README.md for the full list and common setups."
 echo ""

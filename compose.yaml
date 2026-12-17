@@ -2,7 +2,8 @@
 # Services without a `profiles` key always run. Enable the rest with
 # `docker compose --profile <name> up -d`, or set COMPOSE_PROFILES in a `.env`
 # file next to this one so plain `docker compose up -d` and ./upgrade.sh pick
-# them up (install.sh writes that file). See README.md "Profiles".
+# them up. Neither install.sh nor upgrade.sh writes that file; the choice is
+# yours per deployment. See README.md "Profiles".
 #
 #   (always)      api, jobs-runner                 Classic Apps with an external Postgres
 #   https-portal  https-portal                     Bundled nginx TLS termination
