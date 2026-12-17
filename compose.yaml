@@ -1,3 +1,30 @@
+# Services are grouped into Compose profiles so you only run what you need.
+# Services without a `profiles` key always run. Enable the rest with
+# `docker compose --profile <name> up -d`, or set COMPOSE_PROFILES in a `.env`
+# file next to this one so plain `docker compose up -d` and ./upgrade.sh pick
+# them up. Neither install.sh nor upgrade.sh writes that file; the choice is
+# yours per deployment. See README.md "Profiles".
+#
+#   (always)      api, jobs-runner                 Classic Apps with an external Postgres
+#   https-portal  https-portal                     Bundled nginx TLS termination
+#   postgres      postgres, retooldb-postgres      Bundled Postgres for Retool and Retool DB
+#   file-storage-minio  minio, minio-init          Bundled MinIO object store
+#   app-builder   mcp, js-executor                 App Builder and the MCP server
+#   workflows     workflows-*, temporal,           Workflows (Temporal, code/js executors)
+#                 code-executor, js-executor
+#   agents        agent-*, r2-agent-worker,        Agents, agent sandbox and RetoolOS workers
+#                 retoolos-temporal-worker         (also enables the workflows executors
+#                                                  and temporal they run on)
+#   all           app-builder + workflows + agents Every Retool service plus https-portal;
+#                 + https-portal                   you bring Postgres and object storage
+#   all-local     all + postgres + file-storage-minio    Everything, no external dependencies
+#                                                  (quick local start; install.sh default)
+#
+# Services that depend on `postgres` or `minio-init` mark those dependencies
+# `required: false`, so the stack still validates when you bring your own
+# Postgres or object store and leave those profiles off. That attribute and the
+# `include` below both need Compose v2.20.0 or newer.
+
 # Comment out the below 'include' block to use Retool-managed Temporal (Enterprise license)
 include:
   - temporal.yaml
@@ -19,8 +46,10 @@ services:
     depends_on:
       postgres:
         condition: service_started
+        required: false
       minio-init:
         condition: service_completed_successfully
+        required: false
     restart: always
 
   jobs-runner:
@@ -32,10 +61,13 @@ services:
     networks:
       - backend
     depends_on:
-      - postgres
+      postgres:
+        condition: service_started
+        required: false
     restart: always
 
   workflows-backend:
+    profiles: [workflows, all, all-local]
     build:
       context: .
     env_file: docker.env
@@ -48,11 +80,14 @@ services:
     depends_on:
       postgres:
         condition: service_started
+        required: false
       minio-init:
         condition: service_completed_successfully
+        required: false
     restart: always
 
   workflows-worker:
+    profiles: [workflows, all, all-local]
     build:
       context: .
     env_file: docker.env
@@ -66,11 +101,14 @@ services:
     depends_on:
       postgres:
         condition: service_started
+        required: false
       minio-init:
         condition: service_completed_successfully
+        required: false
     restart: always
 
   agent-worker:
+    profiles: [agents, all, all-local]
     build:
       context: .
     env_file: docker.env
@@ -84,11 +122,14 @@ services:
     depends_on:
       postgres:
         condition: service_started
+        required: false
       minio-init:
         condition: service_completed_successfully
+        required: false
     restart: always
 
   agent-eval-worker:
+    profiles: [agents, all, all-local]
     build:
       context: .
     env_file: docker.env
@@ -102,8 +143,10 @@ services:
     depends_on:
       postgres:
         condition: service_started
+        required: false
       minio-init:
         condition: service_completed_successfully
+        required: false
     restart: always
 
   # RetoolOS requires a license key that enables it. This is a monolithic worker that runs
@@ -119,6 +162,7 @@ services:
   # Postgres, and self-hosted deployments use outbound-only Socket Mode by default.
   # Do not set WORKER_TEMPORAL_TASKQUEUE: this process polls several queues itself.
   retoolos-temporal-worker:
+    profiles: [agents, all, all-local]
     build:
       context: .
     env_file: docker.env
@@ -130,11 +174,14 @@ services:
     depends_on:
       postgres:
         condition: service_started
+        required: false
       minio-init:
         condition: service_completed_successfully
+        required: false
     restart: always
 
   code-executor:
+    profiles: [workflows, agents, all, all-local]
     build:
       context: .
       target: code-executor
@@ -152,6 +199,7 @@ services:
     restart: always
 
   js-executor:
+    profiles: [app-builder, workflows, agents, all, all-local]
     build:
       context: .
       target: js-executor
@@ -194,6 +242,7 @@ services:
     restart: always
   
   agent-sandbox-controller:
+    profiles: [agents, all, all-local]
     build:
       context: .
       target: agent-sandbox
@@ -218,10 +267,13 @@ services:
       - backend
       - agent-sandbox
     depends_on:
-      - postgres
+      postgres:
+        condition: service_started
+        required: false
     restart: always
   
   agent-sandbox-proxy:
+    profiles: [agents, all, all-local]
     build:
       context: .
       target: agent-sandbox
@@ -239,10 +291,13 @@ services:
       - backend
       - agent-sandbox
     depends_on:
-      - postgres
+      postgres:
+        condition: service_started
+        required: false
     restart: always
   
   r2-agent-worker:
+    profiles: [agents, all, all-local]
     build:
       context: .
     env_file: docker.env
@@ -257,8 +312,10 @@ services:
     depends_on:
       postgres:
         condition: service_started
+        required: false
       minio-init:
         condition: service_completed_successfully
+        required: false
     restart: always
 
   # Retool MCP server. Lets external MCP clients drive Retool over the Model
@@ -267,6 +324,7 @@ services:
   # endpoints are served by the api service. Needs OAUTH_MAIN_DOMAIN and
   # OAUTH_INTROSPECTION_AUTH_TOKEN in docker.env, which install.sh sets up.
   mcp:
+    profiles: [app-builder, all, all-local]
     build:
       context: .
     env_file: docker.env
@@ -282,11 +340,14 @@ services:
     depends_on:
       postgres:
         condition: service_started
+        required: false
       minio-init:
         condition: service_completed_successfully
+        required: false
     restart: always
 
   minio:
+    profiles: [file-storage-minio, all-local]
     image: cgr.dev/chainguard/minio:latest
     user: root
     command: server /data --console-address ":9001"
@@ -308,6 +369,7 @@ services:
     restart: always
 
   minio-init:
+    profiles: [file-storage-minio, all-local]
     image: cgr.dev/chainguard/minio-client:latest-dev
     env_file: docker.env
     depends_on:
@@ -325,7 +387,9 @@ services:
       - backend
 
   # Retool's internal DB, we recommend using an externally hosted database: https://docs.retool.com/docs/configuring-retools-storage-database
+  # Leave the `postgres` profile off and point POSTGRES_HOST in docker.env at your own server.
   postgres:
+    profiles: [postgres, all-local]
     image: pgvector/pgvector:0.8.6-pg16-bookworm
     env_file: docker.env
     command: -c 'max_connections=200'
@@ -335,7 +399,10 @@ services:
       - data:/var/lib/postgresql/data
     restart: always
   
+  # Bundled Postgres backing Retool DB. Part of the `postgres` profile; also in its own
+  # `retooldb` profile for deployments that externalize Retool's internal DB but keep this one.
   retooldb-postgres:
+    profiles: [postgres, retooldb, all-local]
     image: postgres:16.8
     env_file: retooldb.env
     networks:
@@ -344,8 +411,11 @@ services:
       - retooldb-data:/var/lib/postgresql/data
     restart: always
 
-  # Optional Nginx container for handling TLS for your domain (requires setting DOMAINS and STAGE)
+  # Optional Nginx container for handling TLS for your domain (requires setting DOMAINS and STAGE).
+  # Leave the `https-portal` profile off when a load balancer or your own proxy terminates TLS
+  # and forwards to api:3000.
   https-portal:
+    profiles: [https-portal, all, all-local]
     image: steveltn/https-portal:1.25.5
     env_file: docker.env
     environment:
@@ -366,11 +436,18 @@ services:
       # and serves index.html for everything else, so MCP paths must be routed
       # explicitly here or they come back as HTML. Longest-prefix match wins, so
       # these override the "/" proxy. $$ escapes Compose interpolation so nginx
-      # receives literal $variables. Remove this block (and the mcp service) to
-      # disable MCP.
+      # receives literal $variables.
+      #
+      # The mcp upstream is held in a variable and resolved through Docker's
+      # embedded DNS at request time. nginx refuses to start when a literal
+      # proxy_pass host doesn't resolve, which is the case whenever the
+      # `app-builder` profile (and so the mcp service) is off. With the
+      # variable, /mcp simply returns 502 until mcp is running.
       CUSTOM_NGINX_SERVER_CONFIG_BLOCK: |
+        resolver 127.0.0.11 valid=30s ipv6=off;
+        set $$mcp_upstream http://mcp:4010;
         location /mcp {
-          proxy_pass http://mcp:4010;
+          proxy_pass $$mcp_upstream;
           proxy_http_version 1.1;
           proxy_set_header Connection "";
           proxy_set_header Host $$host;
@@ -381,7 +458,7 @@ services:
           proxy_read_timeout 600s;
         }
         location /.well-known/oauth-protected-resource {
-          proxy_pass http://mcp:4010;
+          proxy_pass $$mcp_upstream;
           proxy_set_header Host $$host;
           proxy_set_header X-Forwarded-Proto $$scheme;
         }

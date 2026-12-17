@@ -38,7 +38,15 @@ else
         echo "  ✅ Docker Compose plugin is installed: $(docker compose version)"
     fi
 fi
- 
+
+# compose.yaml uses `include` and `depends_on.required`, both added in Compose v2.20.0.
+compose_version=$(docker compose version --short 2>/dev/null | sed 's/^v//')
+if [ -n "$compose_version" ] && [ "$(printf '%s\n' 2.20.0 "$compose_version" | sort -V | head -n1)" != "2.20.0" ]; then
+    echo "  ❌ Docker Compose v2.20.0 or newer is required (found v$compose_version)."
+    echo "   Upgrade the plugin following https://docs.docker.com/compose/install before rerunning."
+    exit 1
+fi
+
 # Add AppArmor profile if using Ubuntu 24.04 or newer
 if [ -f /etc/os-release ]; then
     . /etc/os-release
@@ -221,10 +229,27 @@ echo "✅ Created docker.env"
 
 [[ -f retooldb.env ]] || grep RETOOLDB docker.env | cut -c 10- > retooldb.env && echo "✅ Created retooldb.env"
 
+# Compose profiles are not written by this script. Choose them per deployment,
+# either with --profile on each command or with COMPOSE_PROFILES in a .env
+# file next to compose.yaml. See README.md "Profiles".
+
 # Next steps
 
 echo ""
 echo "Done! Check docker.env and retooldb.env files for expected values, and confirm"
 echo "the Retool version in Dockerfile. We suggest the most recent X.Y.Z-stable version,"
 echo "see Dockerhub for available tags: https://hub.docker.com/r/tryretool/backend/tags"
+echo ""
+echo "⚠️ COMPOSE_PROFILES is not set. compose.yaml only starts api and jobs-runner by"
+echo "   default; everything else (bundled Postgres and MinIO, Workflows, Agents, TLS proxy)"
+echo "   is behind a Compose profile. docker.env above assumes the bundled Postgres and"
+echo "   MinIO, so to run the full stack as generated use:"
+echo ""
+echo "     docker compose --profile all-local up -d"
+echo ""
+echo "   or persist the choice so plain 'docker compose up -d' and ./upgrade.sh use it:"
+echo ""
+echo "     echo 'COMPOSE_PROFILES=all-local' > .env"
+echo ""
+echo "   See the Profiles section of README.md for the full list and common setups."
 echo ""
