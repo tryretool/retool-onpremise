@@ -245,8 +245,9 @@ services:
     restart: always
   
   # Optional: serves the npm packages this release's agent sandboxes pin, for
-  # hosts without npm egress. Start with `docker compose --profile npm-baseline up -d`
-  # and uncomment NPM_BASELINE_REGISTRY_URL on agent-sandbox-proxy.
+  # hosts without npm egress. To enable, add `COMPOSE_PROFILES=npm-baseline` to a `.env`
+  # file next to this one, so ./upgrade.sh also updates it, then uncomment
+  # NPM_BASELINE_REGISTRY_URL on agent-sandbox-proxy.
   agent-sandbox-npm-baseline:
     build:
       context: .
