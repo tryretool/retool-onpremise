@@ -235,6 +235,8 @@ services:
       - BACKEND_URL=http://api:3000
       # Uncomment to restrict which external domains sandboxes can reach
       # - ALLOWED_DOMAINS=api.openai.com,api.anthropic.com
+      # Uncomment with the agent-sandbox-npm-baseline service below
+      # - NPM_BASELINE_REGISTRY_URL=http://agent-sandbox-npm-baseline:3000
     networks:
       - backend
       - agent-sandbox
@@ -242,6 +244,20 @@ services:
       - postgres
     restart: always
   
+  # Optional: serves the npm packages this release's agent sandboxes pin, for
+  # hosts without npm egress. Start with `docker compose --profile npm-baseline up -d`
+  # and uncomment NPM_BASELINE_REGISTRY_URL on agent-sandbox-proxy.
+  agent-sandbox-npm-baseline:
+    build:
+      context: .
+      target: agent-sandbox-npm-baseline
+    profiles:
+      - npm-baseline
+    read_only: true
+    networks:
+      - agent-sandbox
+    restart: always
+
   r2-agent-worker:
     build:
       context: .

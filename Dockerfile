@@ -4,6 +4,8 @@ ARG VERSION=X.Y.Z-stable
 
 FROM tryretool/agent-sandbox-service:${VERSION} AS agent-sandbox
 
+FROM tryretool/agent-sandbox-npm-baseline:${VERSION} AS agent-sandbox-npm-baseline
+
 FROM tryretool/code-executor-service:${VERSION} AS code-executor
 
 FROM tryretool/js-executor-service:${VERSION} AS js-executor
