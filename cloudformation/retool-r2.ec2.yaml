@@ -39,6 +39,13 @@ Parameters:
       task definition. Tag is always RetoolVersion. Override to pull from a
       private registry.
     Default: "tryretool/agent-sandbox-service"
+  NpmBaselineImageRepository:
+    Type: String
+    Description: >-
+      Image repository for the optional npm baseline registry (see
+      EnableNpmBaselineRegistry). Tag is always RetoolVersion. Override to
+      pull from a private registry.
+    Default: "tryretool/agent-sandbox-npm-baseline"
   JsExecutorImageRepository:
     Type: String
     Description: >-
@@ -355,6 +362,14 @@ Parameters:
     Type: String
     Description: Optional comma-separated allowlist of external domains sandboxes may reach via the proxy (e.g. api.openai.com,api.anthropic.com). Empty allows all non-blocked egress.
     Default: ""
+  EnableNpmBaselineRegistry:
+    Type: String
+    Description: >-
+      Run a small registry that serves the npm packages this release's agent
+      sandboxes pin. The proxy checks it first and falls back to the public
+      registry. Enable when sandboxes have no npm egress.
+    AllowedValues: ["true", "false"]
+    Default: "false"
 
 Rules:
   RequireTlsForPublicAlb:
@@ -390,6 +405,7 @@ Rules:
 Conditions:
   HasKeyName: !Not [!Equals [!Ref KeyName, ""]]
   HasAllowedDomains: !Not [!Equals [!Ref AllowedDomains, ""]]
+  NpmBaselineRegistryEnabled: !Equals [!Ref EnableNpmBaselineRegistry, "true"]
   HasCertificate: !Not [!Equals [!Ref CertificateArn, ""]]
   WorkflowsEnabled: !Equals [!Ref EnableWorkflows, "true"]
   AgentsEnabled: !Equals [!Ref EnableAgents, "true"]
@@ -2233,6 +2249,21 @@ Resources:
       Name: agent-sandbox-proxy
       NamespaceId: !GetAtt [WorkflowsCloudMapNamespace, Id]
 
+  AgentSandboxNpmBaselineCloudmapService:
+    Type: AWS::ServiceDiscovery::Service
+    Condition: NpmBaselineRegistryEnabled
+    Properties:
+      DnsConfig:
+        DnsRecords:
+          - TTL: 60
+            Type: A
+        NamespaceId: !GetAtt [WorkflowsCloudMapNamespace, Id]
+        RoutingPolicy: MULTIVALUE
+      HealthCheckCustomConfig:
+        FailureThreshold: 1
+      Name: agent-sandbox-npm-baseline
+      NamespaceId: !GetAtt [WorkflowsCloudMapNamespace, Id]
+
   JsExecutorCloudmapService:
     Type: AWS::ServiceDiscovery::Service
     Properties:
@@ -2427,6 +2458,11 @@ Resources:
               - Name: ALLOWED_DOMAINS
                 Value: !Ref 'AllowedDomains'
               - !Ref 'AWS::NoValue'
+            - !If
+              - NpmBaselineRegistryEnabled
+              - Name: NPM_BASELINE_REGISTRY_URL
+                Value: !Sub 'http://agent-sandbox-npm-baseline.${CloudMapNamespaceName}:3000'
+              - !Ref 'AWS::NoValue'
           Secrets:
             - Name: AGENT_SANDBOX_JWT_PUBLIC_KEY
               ValueFrom: !Ref AgentSandboxJwtPublicKeySecret
@@ -2453,6 +2489,55 @@ Resources:
         MaximumPercent: !Ref 'MaximumPercent'
         MinimumHealthyPercent: !Ref 'MinimumHealthyPercent'
       TaskDefinition: !Ref 'AgentSandboxProxyTask'
+
+  # Optional read-only registry of the npm packages this release's sandboxes
+  # pin. The proxy queries it before the public registry.
+  AgentSandboxNpmBaselineTask:
+    Type: AWS::ECS::TaskDefinition
+    Condition: NpmBaselineRegistryEnabled
+    Properties:
+      Family: 'retool-agent-sandbox-npm-baseline'
+      TaskRoleArn: !Ref 'RetoolTaskRole'
+      ExecutionRoleArn: !Ref 'SandboxExecutionRole'
+      NetworkMode: awsvpc
+      ContainerDefinitions:
+        - Name: 'agent-sandbox-npm-baseline'
+          Cpu: '256'
+          Memory: '512'
+          Essential: true
+          Image: !Sub '${NpmBaselineImageRepository}:${RetoolVersion}'
+          ReadonlyRootFilesystem: true
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref 'CloudwatchLogsGroup'
+              awslogs-region: !Ref 'AWS::Region'
+              awslogs-stream-prefix: "SERVICE_AGENT_SANDBOX_NPM_BASELINE"
+          Environment:
+            - Name: PORT
+              Value: "3000"
+          PortMappings:
+            - ContainerPort: 3000
+              Protocol: tcp
+
+  AgentSandboxNpmBaselineService:
+    Type: AWS::ECS::Service
+    Condition: NpmBaselineRegistryEnabled
+    DependsOn: ClusterCapacityProviderAssociations
+    Properties:
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          AssignPublicIp: DISABLED
+          SecurityGroups: [!GetAtt [AgentSandboxControllerProxySecurityGroup, GroupId]]
+          Subnets: !Ref 'SubnetId'
+      ServiceRegistries:
+        - RegistryArn: !GetAtt [AgentSandboxNpmBaselineCloudmapService, Arn]
+      Cluster: !Ref 'RetoolCluster'
+      DesiredCount: 1
+      DeploymentConfiguration:
+        MaximumPercent: !Ref 'MaximumPercent'
+        MinimumHealthyPercent: !Ref 'MinimumHealthyPercent'
+      TaskDefinition: !Ref 'AgentSandboxNpmBaselineTask'
 
   # Pre-registered family the controller RunTasks. Bridge networking with a
   # dynamic host port (containerPort 3017 -> ephemeral hostPort) keeps sandboxes
@@ -3016,6 +3101,17 @@ Resources:
       FromPort: 3019
       ToPort: 3019
       SourceSecurityGroupId: !GetAtt [SandboxInstanceSecurityGroup, GroupId]
+
+  # The npm baseline registry shares the controller/proxy SG; let the proxy reach it.
+  NpmBaselineIngressFromProxy:
+    Type: AWS::EC2::SecurityGroupIngress
+    Condition: NpmBaselineRegistryEnabled
+    Properties:
+      GroupId: !GetAtt [AgentSandboxControllerProxySecurityGroup, GroupId]
+      IpProtocol: tcp
+      FromPort: 3000
+      ToPort: 3000
+      SourceSecurityGroupId: !GetAtt [AgentSandboxControllerProxySecurityGroup, GroupId]
 
   # Backend reachable from controller/proxy (token exchange, SANDBOX_BACKEND_URL)
   # and from sandbox containers (egress via the sandbox host SG).
